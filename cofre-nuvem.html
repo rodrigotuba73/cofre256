@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cofre 256 - Meu Cofre</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box;font-family:Arial,sans-serif}
+body{margin:0;background:#0a0a0a;color:#fff;padding:20px}
+.box{max-width:520px;margin:0 auto}
+h1{font-size:28px;text-align:center}
+h1 span{color:#00ff88}
+.card{background:#1a1a1a;border:1px solid #333;border-radius:16px;padding:20px;margin-bottom:16px}
+input{width:100%;padding:14px;border-radius:10px;border:1px solid #333;background:#222;color:#fff;margin-bottom:10px;font-size:16px}
+button{width:100%;padding:15px;border:none;border-radius:10px;background:#00ff88;color:#000;font-weight:bold;font-size:16px;cursor:pointer;margin-bottom:10px}
+button.sec{background:#222;color:#fff;border:1px solid #444}
+small{color:#aaa;display:block;text-align:center;margin-top:8px}
+.file-item{background:#222;padding:12px;border-radius:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.hidden{display:none}
+#log{font-size:13px;color:#00ff88;text-align:center;min-height:20px}
+.barra{height:10px;background:#333;border-radius:20px;overflow:hidden;margin:10px 0}
+.barra div{height:100%;background:#00ff88;width:0%}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>🔐 COFRE <span>256</span></h1>
+<p style="text-align:center;color:#aaa">Seus arquivos criptografados com AES-256.<br>Entra em qualquer celular.</p>
+<div id="tela-login" class="card">
+<h3>Entrar / Criar Conta</h3>
+<input id="email" type="email" placeholder="Seu e-mail">
+<input id="senha" type="password" placeholder="Sua senha">
+<button onclick="entrar()">Entrar no Cofre →</button>
+<button class="sec" onclick="criarConta()">Criar Conta Nova</button>
+<button class="sec" onclick="esqueciSenha()" style="color:#00ff88">Esqueci minha senha</button>
+<small>Login de verdade, na nuvem.</small>
+</div>
+<div id="tela-cofre" class="hidden">
+<div class="card">
+<p id="boas">Olá!</p>
+<p style="font-size:13px;color:#aaa">Seu uso: <b id="usoTexto" style="color:#fff">0 MB / 200 MB</b></p>
+<div class="barra"><div id="barraUso"></div></div>
+<h3>1. Guardar novo arquivo</h3>
+<input type="file" id="arquivo">
+<input id="senhaArq" type="password" placeholder="Senha deste arquivo (guarde bem!)">
+<button onclick="criptografarEEnviar()">🔒 Criptografar e Enviar pra Nuvem</button>
+<div id="log"></div>
+</div>
+<div class="card">
+<h3>2. Meus Arquivos na Nuvem</h3>
+<div id="lista"></div>
+<small id="vazio">Nenhum arquivo ainda.</small>
+</div>
+<button class="sec" onclick="sair()">Sair</button>
+<button class="sec" onclick="trocarSenha()">🔑 Trocar minha senha</button>
+</div>
+</div>
+<script>
+const SUPABASE_URL = "https://vtziyoubdirgdmxsqmmk.supabase.co";
+const SUPABASE_KEY = "sb_publishable_8sNV_ZjEoyIu0unHAI4Tag_3AYzQSkn";
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const LIMITE_MB = 200;
+let usuarioAtual = null;
+async function verificarLogin(){
+  const { data } = await supabaseClient.auth.getSession();
+  if(data.session){ usuarioAtual = data.session.user; mostrarCofre(); }
+}
+verificarLogin();
+async function criarConta(){
+  let e = document.getElementById('email').value;
+  let s = document.getElementById('senha').value;
+  if(!e || !s) return alert('Preencha e-mail e senha');
+  let { error } = await supabaseClient.auth.signUp({ email: e, password: s });
+  if(error) return alert(error.message);
+  alert('Conta criada! Agora clica em Entrar.');
+}
+async function entrar(){
+  let e = document.getElementById('email').value;
+  let s = document.getElementById('senha').value;
+  if(!e || !s) return alert('Preencha e-mail e senha');
+  let { data, error } = await supabaseClient.auth.signInWithPassword({ email: e, password: s });
+  if(error) return alert('E-mail ou senha errada');
+  usuarioAtual = data.user;
+  mostrarCofre();
+}
+function mostrarCofre(){
+  document.getElementById('tela-login').classList.add('hidden');
+  document.getElementById('tela-cofre').classList.remove('hidden');
+  document.getElementById('boas').innerText = 'Olá, ' + usuarioAtual.email;
+  listar();
+}
+async function sair(){ await supabaseClient.auth.signOut(); location.reload(); }
+async function esqueciSenha(){
+  let e = document.getElementById('email').value;
+  if(!e) return alert('Digite seu e-mail primeiro, no campo lá em cima!');
+  let { error } = await supabaseClient.auth.resetPasswordForEmail(e, {
+    redirectTo: window.location.href
+  });
+  if(error) return alert(error.message);
+  alert('✅ Te mandei um e-mail! Abre seu e-mail e clica no link pra criar uma senha nova.');
+}
+
+async function trocarSenha(){
+  let nova = prompt('Digite sua senha nova (mínimo 6 letras):');
+  if(!nova || nova.length < 6) return alert('Senha muito curta!');
+  let { error } = await supabaseClient.auth.updateUser({ password: nova });
+  if(error) return alert(error.message);
+  alert('✅ Senha trocada com sucesso!');
+}
+async function getChave(senha, salt){
+  let enc = new TextEncoder();
+  let keyMat = await crypto.subtle.importKey('raw', enc.encode(senha), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt:salt, iterations:100000, hash:'SHA-256'}, keyMat, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function calcularUso(){
+  let { data } = await supabaseClient.storage.from('arquivos').list(usuarioAtual.id);
+  let total = 0;
+  if(data) data.forEach(f => total += f.metadata?.size || 0);
+  return total;
+}
+async function criptografarEEnviar(){
+  let f = document.getElementById('arquivo').files[0];
+  let senha = document.getElementById('senhaArq').value;
+  if(!f || !senha) return alert('Escolha o arquivo e coloque a senha');
+  let usoAtual = await calcularUso();
+  if((usoAtual + f.size) > LIMITE_MB * 1024 * 1024){
+    return alert('Você já usou seu limite de 200MB!');
+  }
+  document.getElementById('log').innerText = 'Criptografando e enviando... aguarde';
+  let dados = await f.arrayBuffer();
+  let salt = crypto.getRandomValues(new Uint8Array(16));
+  let iv = crypto.getRandomValues(new Uint8Array(12));
+  let chave = await getChave(senha, salt);
+  let cripto = await crypto.subtle.encrypt({name:'AES-GCM', iv:iv}, chave, dados);
+  let total = new Uint8Array(salt.length + iv.length + cripto.byteLength);
+  total.set(salt,0); total.set(iv, salt.length); total.set(new Uint8Array(cripto), salt.length+iv.length);
+  let nomeFinal = f.name + '.cofre256';
+  let { error } = await supabaseClient.storage.from('arquivos').upload(usuarioAtual.id + '/' + nomeFinal, new Blob([total]), { upsert: true });
+  if(error) return alert('Erro ao enviar: ' + error.message);
+  document.getElementById('log').innerText = '✅ Pronto! Salvo na nuvem criptografado.';
+  listar();
+}
+async function listar(){
+  let { data } = await supabaseClient.storage.from('arquivos').list(usuarioAtual.id);
+  let div = document.getElementById('lista');
+  let total = 0;
+  if(data) data.forEach(f => total += f.metadata?.size || 0);
+  let mb = (total / 1024 / 1024).toFixed(1);
+  document.getElementById('usoTexto').innerText = mb + ' MB / ' + LIMITE_MB + ' MB';
+  document.getElementById('barraUso').style.width = Math.min((total / (LIMITE_MB*1024*1024))*100, 100) + '%';
+  document.getElementById('vazio').style.display = (data && data.length) ? 'none':'block';
+  if(!data) return;
+  div.innerHTML = data.map(x => `
+    <div class="file-item">
+      <div><b>🔒 ${x.name}</b><br><small>${(x.metadata.size/1024).toFixed(1)} KB</small></div>
+      <div style="display:flex;gap:5px">
+        <button style="width:auto;padding:8px 12px;margin:0" onclick="baixar('${x.name}')">Baixar</button>
+        <button style="width:auto;padding:8px 12px;margin:0;background:#ff4444;color:#fff" onclick="apagar('${x.name}')">X</button>
+      </div>
+    </div>`).join('');
+}
+async function baixar(nomeArquivo){
+  let senha = prompt('Digite a senha deste arquivo:');
+  if(!senha) return;
+  let { data, error } = await supabaseClient.storage.from('arquivos').download(usuarioAtual.id + '/' + nomeArquivo);
+  if(error) return alert(error.message);
+  let buf = new Uint8Array(await data.arrayBuffer());
+  let salt = buf.slice(0,16);
+  let iv = buf.slice(16,28);
+  let dados = buf.slice(28);
+  try{
+    let chave = await getChave(senha, salt);
+    let aberto = await crypto.subtle.decrypt({name:'AES-GCM', iv:iv}, chave, dados);
+    let blob = new Blob([aberto]);
+    let a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = nomeArquivo.replace('.cofre256','');
+    a.click();
+    alert('✅ Arquivo desbloqueado!');
+  }catch(e){ alert('❌ Senha errada'); }
+}
+async function apagar(nomeArquivo){
+  if(!confirm('Apagar ' + nomeArquivo + ' ?')) return;
+  await supabaseClient.storage.from('arquivos').remove([usuarioAtual.id + '/' + nomeArquivo]);
+  listar();
+}
+</script>
+</body>
+</html>
