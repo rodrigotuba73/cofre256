@@ -1,0 +1,1032 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Cofre 256 v2</title>
+<!--
+  ============================================================
+  COFRE 256 — v2 (versão corrigida)
+  v2.1 — sem plano grátis, planos CNPJ e Governo (2026-12-07)
+  ============================================================
+  NÃO HÁ PLANO GRÁTIS NESTA VERSÃO (v2.1). Contas novas não têm
+  armazenamento até a ativação manual de um plano pago no
+  Supabase (tabela profiles). Sem plano ativo, o envio é
+  bloqueado, mas login, visualização e download dos arquivos
+  já guardados continuam funcionando.
+
+  NÃO HÁ TELA DE CEO / ADMIN NESTE APP, de propósito. O Rodrigo
+  acompanha tudo pelo painel de administrador do Supabase
+  (Authentication, Storage e tabela profiles). Não foi criada
+  nenhuma tela de administração aqui.
+
+  Criptografia: AES-256-GCM via WebCrypto, chave derivada com
+  PBKDF2 (600.000 iterações, SHA-256) a partir da senha do arquivo.
+
+  FORMATO v2 DO ARQUIVO GUARDADO NO STORAGE:
+    [ salt: 16 bytes ][ IV: 12 bytes ][ bytes criptografados ]
+
+  O texto original (antes de criptografar) é:
+    [ 4 bytes big-endian: tamanho do cabeçalho JSON ]
+    [ cabeçalho JSON: {"v":2,"name":"nome original","type":"mime","size":123} ]
+    [ bytes originais do arquivo ]
+
+  O arquivo é guardado no Storage com um nome aleatório de
+  32 caracteres hexadecimais + ".cofre256". O nome original NÃO
+  fica visível no Storage: ele só existe dentro do conteúdo
+  criptografado, no cabeçalho acima.
+
+  COMPATIBILIDADE COM A v1 (fallback — arquivos antigos não se perdem):
+    Na v1, o arquivo era guardado com o nome original + ".cofre256"
+    e o conteúdo era apenas [ salt 16 ][ IV 12 ][ arquivo criptografado ],
+    sem cabeçalho. Ao baixar, esta v2 tenta primeiro interpretar o
+    conteúdo descriptografado como formato v2 (lê os 4 bytes de
+    tamanho e valida o JSON do cabeçalho). Se o cabeçalho NÃO for
+    válido, o conteúdo inteiro é tratado como arquivo v1 e o nome
+    do download é o nome guardado no Storage sem o ".cofre256".
+  ============================================================
+-->
+<style>
+  :root{
+    --bg:#0a0e0c;
+    --bg2:#0f1411;
+    --card:#131916;
+    --card2:#171f1a;
+    --line:#243029;
+    --green:#00ff88;
+    --green-dim:#00cc6e;
+    --green-soft:rgba(0,255,136,.12);
+    --text:#e9f5ee;
+    --muted:#9db8a8;
+    --danger:#ff6b6b;
+    --danger-soft:rgba(255,107,107,.12);
+    --warn:#ffd166;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    line-height:1.5;font-size:16px;
+  }
+  button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:44px}
+  input[type="checkbox"]{width:20px;height:20px;accent-color:var(--green-dim);flex:none;margin-top:2px}
+  a{color:var(--green)}
+  .wrap{max-width:760px;margin:0 auto;padding:16px 16px 48px}
+  .topbar{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:12px 0 4px;
+  }
+  .brand{font-weight:800;font-size:20px;letter-spacing:.2px}
+  .brand span{color:var(--green)}
+  .topbar .spacer{flex:1}
+  .plan-badge{
+    background:var(--green-soft);color:var(--green);border:1px solid var(--green-dim);
+    border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;
+  }
+  .user-email{font-size:13px;color:var(--muted);word-break:break-all}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:18px;margin-top:16px;
+  }
+  .card h2{margin:0 0 6px;font-size:19px}
+  .card h3{margin:0 0 6px;font-size:16px}
+  .card p{margin:6px 0}
+  .muted{color:var(--muted)}
+  .small{font-size:13px}
+  label{display:block;font-size:14px;font-weight:600;margin:14px 0 6px}
+  label:first-of-type{margin-top:6px}
+  input[type="email"],input[type="password"],input[type="text"],input[type="search"],select{
+    width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;
+    color:var(--text);padding:10px 12px;font-size:16px;
+  }
+  input:focus,select:focus{outline:2px solid var(--green-dim);outline-offset:1px;border-color:var(--green-dim)}
+  input[type="file"]{
+    width:100%;background:var(--bg2);border:1px dashed var(--line);border-radius:10px;
+    color:var(--text);padding:12px;font-size:15px;
+  }
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    background:var(--green);color:#04150c;border:none;border-radius:10px;
+    padding:10px 18px;font-size:15px;font-weight:800;cursor:pointer;width:100%;
+  }
+  .btn:active{background:var(--green-dim)}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .btn-ghost{
+    background:transparent;color:var(--green);border:1px solid var(--green-dim);
+  }
+  .btn-danger{background:var(--danger);color:#2b0606}
+  .btn-small{width:auto;padding:8px 14px;font-size:14px;min-height:40px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row>*{flex:1}
+  .msg{border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px;display:none}
+  .msg.show{display:block}
+  .msg-erro{background:var(--danger-soft);color:#ffb3b3;border:1px solid var(--danger)}
+  .msg-ok{background:var(--green-soft);color:var(--green);border:1px solid var(--green-dim)}
+  .msg-info{background:#1a2226;color:var(--text);border:1px solid var(--line)}
+  .tabs{display:flex;gap:8px;margin-top:14px}
+  .tab{
+    flex:1;background:var(--bg2);color:var(--muted);border:1px solid var(--line);
+    border-radius:10px;padding:10px;font-size:15px;font-weight:700;cursor:pointer;
+  }
+  .tab.ativa{background:var(--green-soft);color:var(--green);border-color:var(--green-dim)}
+  .checkline{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:14px}
+  .checkline label{margin:0;font-weight:500}
+  .aviso{
+    background:rgba(255,209,102,.1);border:1px solid var(--warn);color:#ffe1a1;
+    border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px;
+  }
+  .forca{font-size:13px;margin-top:6px;min-height:18px}
+  .forca.fraca{color:var(--danger)}
+  .forca.media{color:var(--warn)}
+  .forca.forte{color:var(--green)}
+  .barra-fundo{background:var(--bg2);border:1px solid var(--line);border-radius:999px;height:16px;overflow:hidden;margin-top:8px}
+  .barra{background:var(--green);height:100%;width:0%;transition:width .35s ease}
+  .uso-num{font-size:22px;font-weight:800}
+  .uso-num span{color:var(--green)}
+  .file-item{
+    background:var(--card2);border:1px solid var(--line);border-radius:12px;
+    padding:14px;margin-top:12px;
+  }
+  .file-nome{font-weight:700;word-break:break-all}
+  .file-meta{font-size:13px;color:var(--muted);margin-top:2px}
+  .file-acoes{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .file-acoes input{flex:1;min-width:150px}
+  .file-acoes .btn{width:auto}
+  .confirm-box{
+    display:none;background:var(--danger-soft);border:1px solid var(--danger);
+    border-radius:10px;padding:12px;margin-top:12px;font-size:14px;
+  }
+  .confirm-box.show{display:block}
+  .confirm-box .row{margin-top:10px}
+  .planos{display:grid;gap:12px;margin-top:12px}
+  @media(min-width:560px){.planos{grid-template-columns:1fr 1fr 1fr}}
+  .plano{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg2)}
+  .plano.destaque{border-color:var(--green-dim)}
+  .plano .preco{font-size:24px;font-weight:800;color:var(--green)}
+  .plano .por{font-size:13px;color:var(--muted)}
+  .hidden{display:none !important}
+  .link-btn{background:none;border:none;color:var(--green);font-size:14px;cursor:pointer;padding:8px 4px;text-decoration:underline;min-height:40px}
+  .etapa{font-weight:700;margin-top:4px}
+  ul.compacta{margin:6px 0;padding-left:20px}
+  ul.compacta li{margin:3px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Barra superior (só aparece com sessão ativa) -->
+  <div class="topbar hidden" id="topbar">
+    <div class="brand">Cofre <span>256</span> <span style="color:var(--muted);font-size:13px;font-weight:600">v2</span></div>
+    <div class="spacer"></div>
+    <span class="plan-badge" id="planBadge">Sem plano ativo</span>
+    <button class="btn btn-ghost btn-small" id="btnSair" type="button">Sair</button>
+  </div>
+  <div class="user-email hidden" id="userEmail"></div>
+
+  <!-- ============ TELA DE ACESSO ============ -->
+  <section id="telaAuth">
+    <div class="card">
+      <h2>Cofre <span style="color:var(--green)">256</span> — seus arquivos, só seus</h2>
+      <p class="muted">Guarde documentos e fotos com criptografia AES-256 feita no seu próprio aparelho, antes de enviar. Nem o servidor enxerga o conteúdo.</p>
+
+      <div class="tabs">
+        <button class="tab ativa" id="tabEntrar" type="button">Entrar</button>
+        <button class="tab" id="tabCriar" type="button">Criar conta</button>
+      </div>
+
+      <form id="formAuth" autocomplete="on">
+        <label for="authEmail">E-mail</label>
+        <input type="email" id="authEmail" required autocomplete="email" placeholder="voce@exemplo.com" />
+        <label for="authSenha">Senha da conta</label>
+        <input type="password" id="authSenha" required autocomplete="current-password" placeholder="Sua senha" />
+        <div style="margin-top:16px">
+          <button class="btn" id="btnAuth" type="submit">Entrar</button>
+        </div>
+      </form>
+      <button class="link-btn" id="btnEsqueci" type="button">Esqueci a senha da conta</button>
+      <div class="msg" id="authMsg" role="status"></div>
+    </div>
+
+    <!-- Recuperação / troca de senha da conta -->
+    <div class="card hidden" id="cardNovaSenha">
+      <h3>Definir nova senha da conta</h3>
+      <p class="muted small">Use esta área ao abrir o link de recuperação recebido por e-mail, ou para trocar sua senha.</p>
+      <label for="novaSenhaConta">Nova senha da conta</label>
+      <input type="password" id="novaSenhaConta" autocomplete="new-password" placeholder="Mínimo de 6 caracteres" />
+      <div style="margin-top:12px">
+        <button class="btn" id="btnNovaSenha" type="button">Salvar nova senha</button>
+      </div>
+      <div class="msg" id="novaSenhaMsg" role="status"></div>
+    </div>
+  </section>
+
+  <!-- ============ TELA DO COFRE ============ -->
+  <section id="telaApp" class="hidden">
+
+    <!-- Uso de espaço -->
+    <div class="card">
+      <h2>Seu espaço</h2>
+      <div class="uso-num"><span id="usoTexto">0 MB</span> <span style="font-size:15px;color:var(--muted);font-weight:600" id="limiteTexto">sem plano ativo</span></div>
+      <div class="barra-fundo"><div class="barra" id="barraUso"></div></div>
+      <p class="muted small" id="planoTexto">Sem plano ativo — assine para enviar arquivos.</p>
+      <div class="aviso hidden" id="semPlanoAviso">
+        <strong>Sem plano ativo — assine para enviar arquivos.</strong><br/>
+        Você ainda pode ver e baixar os arquivos já guardados, mas novos envios estão bloqueados até a ativação de um plano pago (Pessoa Física, CNPJ ou Governo).
+      </div>
+    </div>
+
+    <!-- Enviar arquivo -->
+    <div class="card">
+      <h2>Enviar arquivo criptografado</h2>
+      <p class="muted small">O arquivo é criptografado aqui, no seu aparelho, com a senha que você criar para ele. O nome original também fica escondido dentro do conteúdo criptografado.</p>
+
+      <label for="arquivoInput">Escolher arquivo (máx. 50 MB)</label>
+      <input type="file" id="arquivoInput" />
+
+      <label for="senhaArquivo">Senha do arquivo (mínimo de 8 caracteres)</label>
+      <input type="password" id="senhaArquivo" autocomplete="new-password" placeholder="Crie uma senha só para este arquivo" />
+      <div class="forca" id="forcaSenha"></div>
+
+      <label for="senhaArquivo2">Digite a senha do arquivo de novo</label>
+      <input type="password" id="senhaArquivo2" autocomplete="new-password" placeholder="Repita a mesma senha" />
+
+      <div class="aviso">
+        <strong>Atenção:</strong> se você esquecer a senha de um arquivo, ele fica
+        <strong>irrecuperável para qualquer pessoa</strong> — nem você, nem o Cofre 256,
+        nem o suporte conseguem abrir. Guarde a senha em um lugar seguro.
+      </div>
+      <div class="checkline">
+        <input type="checkbox" id="checkSenha" />
+        <label for="checkSenha">Entendo que, se eu esquecer a senha do arquivo, perco o arquivo para sempre, sem nenhuma forma de recuperação.</label>
+      </div>
+
+      <div style="margin-top:16px">
+        <button class="btn" id="btnEnviar" type="button">Criptografar e enviar</button>
+      </div>
+
+      <div class="hidden" id="progressoBox">
+        <div class="etapa" id="etapaTexto">Criptografando...</div>
+        <div class="barra-fundo"><div class="barra" id="barraProgresso"></div></div>
+      </div>
+      <div class="msg" id="uploadMsg" role="status"></div>
+    </div>
+
+    <!-- Lista de arquivos -->
+    <div class="card">
+      <h2>Meus arquivos</h2>
+      <div class="row">
+        <div style="flex:2">
+          <label for="buscaInput">Buscar por nome</label>
+          <input type="search" id="buscaInput" placeholder="Digite parte do nome..." />
+        </div>
+        <div>
+          <label for="ordemSelect">Ordenar por</label>
+          <select id="ordemSelect">
+            <option value="data-desc">Data — mais recentes</option>
+            <option value="data-asc">Data — mais antigos</option>
+            <option value="tam-desc">Tamanho — maiores</option>
+            <option value="tam-asc">Tamanho — menores</option>
+          </select>
+        </div>
+      </div>
+      <div class="msg" id="listaMsg" role="status"></div>
+      <div id="listaArquivos"></div>
+      <p class="muted small" id="listaVazia">Nenhum arquivo guardado ainda.</p>
+      <p class="muted small">Arquivos da v2 aparecem como “Arquivo protegido”: o nome original só aparece depois de baixar com a senha certa. Arquivos antigos da v1 mostram o nome normalmente e continuam abrindo.</p>
+    </div>
+
+    <!-- Trocar senha da conta -->
+    <div class="card">
+      <h3>Trocar a senha da conta</h3>
+      <label for="trocaSenhaConta">Nova senha da conta</label>
+      <input type="password" id="trocaSenhaConta" autocomplete="new-password" placeholder="Mínimo de 6 caracteres" />
+      <div style="margin-top:12px">
+        <button class="btn btn-ghost" id="btnTrocarSenha" type="button">Trocar senha da conta</button>
+      </div>
+      <div class="msg" id="trocaMsg" role="status"></div>
+    </div>
+
+    <!-- Planos -->
+    <div class="card">
+      <h2>Planos — para pessoas, empresas e órgãos públicos</h2>
+      <p class="muted small">Não há plano grátis. Contas novas ficam sem plano ativo até a ativação manual de um plano pago. Pagamento PF por Pix com ativação manual; CNPJ e Governo por contratação manual — sem cobrança automática neste app.</p>
+
+      <h3>Pessoa Física — Pro, 10 GB</h3>
+      <div class="planos">
+        <div class="plano">
+          <h3>Mensal</h3>
+          <div class="preco">R$ 14,90</div>
+          <div class="por">por mês • 10 GB</div>
+        </div>
+        <div class="plano destaque">
+          <h3>Semestral</h3>
+          <div class="preco">R$ 74,90</div>
+          <div class="por">a cada 6 meses • R$ 12,48/mês • 10 GB</div>
+        </div>
+        <div class="plano">
+          <h3>Anual</h3>
+          <div class="preco">R$ 119,90</div>
+          <div class="por">a cada 12 meses • R$ 9,99/mês • 10 GB</div>
+        </div>
+      </div>
+
+      <h3 style="margin-top:18px">CNPJ — empresas</h3>
+      <div class="planos">
+        <div class="plano">
+          <h3>Essencial</h3>
+          <div class="preco">R$ 49,90</div>
+          <div class="por">por mês, ou R$ 499/ano • 5 usuários • 100 GB</div>
+        </div>
+        <div class="plano destaque">
+          <h3>Profissional</h3>
+          <div class="preco">R$ 99,90</div>
+          <div class="por">por mês, ou R$ 999/ano • 15 usuários • 500 GB</div>
+        </div>
+      </div>
+      <p class="muted small">Preços propostos para CNPJ, sujeitos a confirmação de custo. O número de usuários é o limite comercial do plano; este app, na v2.1, ainda é por conta individual — as contas dos usuários da empresa são ativadas manualmente, sem pasta compartilhada nem gestão de equipe embutida.</p>
+
+      <h3 style="margin-top:18px">Governo e órgãos públicos — Institucional</h3>
+      <div class="planos">
+        <div class="plano destaque">
+          <h3>Institucional</h3>
+          <div class="preco">Sob consulta</div>
+          <div class="por">contrato anual • 500 GB (limite personalizável) • pagamento por empenho/boleto, não por Pix</div>
+        </div>
+      </div>
+      <p class="muted small">Contratação pública sob demanda, conforme a Lei 14.133/2021 — pregão eletrônico ou dispensa (art. 75), conforme o caso. Requisitos contratuais a confirmar em cada contrato: LGPD, registros de acesso, retenção e reversibilidade dos dados. Não há automação de licitação ou de compra pública neste app; a ativação é manual, no Supabase.</p>
+
+      <p class="small" style="margin-top:12px">Sem plano ativo, você ainda pode entrar, ver e baixar os arquivos já guardados. Para assinar, fale com o responsável pelo Cofre 256 informando o e-mail da sua conta e o plano escolhido.</p>
+    </div>
+
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ---------- Configuração (mesmo Supabase da v1) ----------
+  var SUPABASE_URL = "https://vtziyoubdirgdmxsqmmk.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_8sNV_ZjEoyIu0unHAI4Tag_3AYzQSkn";
+  var BUCKET = "arquivos";
+  var LIMITE_ARQUIVO_MB = 50;
+  // v2.1: NÃO há plano grátis. Limites por tipo de plano (em MB).
+  // 'none' = sem plano ativo (0 MB de envio). 'pf' = Pessoa Física.
+  // 'cnpj_essencial' / 'cnpj_profissional' = CNPJ. 'gov' = Governo.
+  var LIMITES_PLANO_MB = {
+    none: 0,
+    pf: 10 * 1024,            // 10 GB
+    cnpj_essencial: 100 * 1024,   // 100 GB
+    cnpj_profissional: 500 * 1024, // 500 GB
+    gov: 500 * 1024           // 500 GB por padrão; personalizável via profiles.storage_limit_mb
+  };
+  var NOMES_PLANO = {
+    none: "Sem plano ativo",
+    pf: "Pessoa Física (Pro)",
+    cnpj_essencial: "CNPJ Essencial",
+    cnpj_profissional: "CNPJ Profissional",
+    gov: "Governo Institucional"
+  };
+  var PBKDF2_ITER = 600000; // v2: 600 mil (a v1 usava 100 mil)
+  var INATIVIDADE_MS = 30 * 60 * 1000; // saída automática: 30 min sem uso
+
+  var sb = null;
+  try {
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  } catch (e) {
+    sb = null; // Biblioteca não carregou (sem conexão): a interface continua
+    // utilizável e o erro é mostrado em linha, sem travar a página.
+  }
+
+  // ---------- Estado ----------
+  var usuario = null;
+  var planoTipo = "none"; // none | pf | cnpj_essencial | cnpj_profissional | gov
+  var planoNome = "Sem plano ativo";
+  var limiteMB = 0; // v2.1: sem plano ativo, 0 MB de envio
+  var planoExpirado = false;
+  var arquivos = []; // {name, size, created_at}
+  var ultimoUso = Date.now();
+
+  // ---------- Utilidades ----------
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  }
+  function mostrarMsg(el, texto, tipo){
+    el.textContent = texto;
+    el.className = "msg show msg-" + (tipo || "info");
+  }
+  function limparMsg(el){ el.textContent = ""; el.className = "msg"; }
+  function formatarTamanho(bytes){
+    if (bytes == null || isNaN(bytes)) return "—";
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024*1024) return (bytes/1024).toFixed(1).replace(".",",") + " KB";
+    if (bytes < 1024*1024*1024) return (bytes/(1024*1024)).toFixed(1).replace(".",",") + " MB";
+    return (bytes/(1024*1024*1024)).toFixed(2).replace(".",",") + " GB";
+  }
+  function formatarData(iso){
+    if (!iso) return "—";
+    try {
+      return new Date(iso).toLocaleString("pt-BR", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit" });
+    } catch(e){ return "—"; }
+  }
+  function nomeExibicao(storageName){
+    // Arquivos v2 têm nome aleatório de 32 hex + .cofre256: o nome original
+    // está dentro do conteúdo criptografado e só aparece após o download.
+    if (/^[0-9a-f]{32}\.cofre256$/i.test(storageName)) {
+      return { rotulo: "Arquivo protegido", detalhe: storageName, ehV2: true };
+    }
+    var sem = storageName.replace(/\.cofre256$/i, "");
+    return { rotulo: sem, detalhe: storageName, ehV2: false };
+  }
+  function totalUsadoBytes(){
+    var t = 0;
+    for (var i=0;i<arquivos.length;i++) t += (arquivos[i].size || 0);
+    return t;
+  }
+
+  // ---------- Criptografia ----------
+  function gerarSalt(){ return window.crypto.getRandomValues(new Uint8Array(16)); }
+  function gerarIV(){ return window.crypto.getRandomValues(new Uint8Array(12)); }
+  function nomeAleatorioStorage(){
+    var b = window.crypto.getRandomValues(new Uint8Array(16));
+    var hex = "";
+    for (var i=0;i<b.length;i++) hex += ("0" + b[i].toString(16)).slice(-2);
+    return hex + ".cofre256"; // 32 caracteres hex + extensão
+  }
+  function derivarChave(senha, salt){
+    var enc = new TextEncoder();
+    return window.crypto.subtle.importKey("raw", enc.encode(senha), "PBKDF2", false, ["deriveKey"])
+      .then(function(base){
+        return window.crypto.subtle.deriveKey(
+          { name:"PBKDF2", salt: salt, iterations: PBKDF2_ITER, hash:"SHA-256" },
+          base,
+          { name:"AES-GCM", length:256 },
+          false,
+          ["encrypt","decrypt"]
+        );
+      });
+  }
+  // Monta o texto original v2: [4 bytes BE tamanho][JSON cabeçalho][bytes do arquivo]
+  function montarTextoV2(file, fileBuf){
+    var header = JSON.stringify({ v:2, name:file.name, type:file.type || "", size:file.size });
+    var headerBytes = new TextEncoder().encode(header);
+    var out = new Uint8Array(4 + headerBytes.length + fileBuf.byteLength);
+    new DataView(out.buffer).setUint32(0, headerBytes.length, false); // big-endian
+    out.set(headerBytes, 4);
+    out.set(new Uint8Array(fileBuf), 4 + headerBytes.length);
+    return out;
+  }
+  function criptografarArquivo(file, senha){
+    return file.arrayBuffer().then(function(fileBuf){
+      var salt = gerarSalt();
+      var iv = gerarIV();
+      var texto = montarTextoV2(file, fileBuf);
+      return derivarChave(senha, salt).then(function(chave){
+        return window.crypto.subtle.encrypt({ name:"AES-GCM", iv: iv }, chave, texto);
+      }).then(function(cifrado){
+        var blob = new Uint8Array(salt.length + iv.length + cifrado.byteLength);
+        blob.set(salt, 0);
+        blob.set(iv, salt.length);
+        blob.set(new Uint8Array(cifrado), salt.length + iv.length);
+        return new Blob([blob], { type:"application/octet-stream" });
+      });
+    });
+  }
+  // Descriptografa e interpreta o conteúdo.
+  // Tenta o formato v2 primeiro; se o cabeçalho não for válido, aplica o
+  // FALLBACK v1: o conteúdo inteiro é o arquivo original e o nome do
+  // download é o nome do Storage sem ".cofre256" (ver comentário no topo).
+  function descriptografarArquivo(buf, senha, storageName){
+    var bytes = new Uint8Array(buf);
+    var salt = bytes.slice(0, 16);
+    var iv = bytes.slice(16, 28);
+    var cifrado = bytes.slice(28);
+    return derivarChave(senha, salt).then(function(chave){
+      return window.crypto.subtle.decrypt({ name:"AES-GCM", iv: iv }, chave, cifrado);
+    }).then(function(claroBuf){
+      var claro = new Uint8Array(claroBuf);
+      // --- Tentativa v2: [4 bytes BE][JSON][arquivo] ---
+      if (claro.length > 4) {
+        var tamHeader = new DataView(claro.buffer, claro.byteOffset, 4).getUint32(0, false);
+        if (tamHeader > 0 && tamHeader <= 65536 && 4 + tamHeader <= claro.length) {
+          try {
+            var jsonTxt = new TextDecoder().decode(claro.slice(4, 4 + tamHeader));
+            var header = JSON.parse(jsonTxt);
+            if (header && header.v === 2 && typeof header.name === "string" && header.name.length > 0) {
+              return {
+                nome: header.name,
+                tipo: header.type || "application/octet-stream",
+                dados: claro.slice(4 + tamHeader)
+              };
+            }
+          } catch(e) { /* cabeçalho inválido: cai para o fallback v1 abaixo */ }
+        }
+      }
+      // --- Fallback v1: sem cabeçalho, conteúdo inteiro é o arquivo ---
+      return {
+        nome: storageName.replace(/\.cofre256$/i, ""),
+        tipo: "application/octet-stream",
+        dados: claro
+      };
+    });
+  }
+  function forcaDaSenha(s){
+    var pontos = 0;
+    if (s.length >= 8) pontos++;
+    if (s.length >= 12) pontos++;
+    if (/[0-9]/.test(s)) pontos++;
+    if (/[a-z]/.test(s) && /[A-Z]/.test(s)) pontos++;
+    if (/[^A-Za-z0-9]/.test(s)) pontos++;
+    if (pontos <= 2) return { nivel:"fraca", texto:"Senha fraca — misture letras maiúsculas e minúsculas, números e símbolos, e use 12+ caracteres." };
+    if (pontos <= 3) return { nivel:"media", texto:"Senha média — fica mais forte com 12+ caracteres e um símbolo (ex.: !, #, @)." };
+    return { nivel:"forte", texto:"Senha forte. Guarde-a em um lugar seguro: sem ela, o arquivo não abre." };
+  }
+
+  // ---------- Telas ----------
+  function mostrarApp(){
+    $("telaAuth").classList.add("hidden");
+    $("telaApp").classList.remove("hidden");
+    $("topbar").classList.remove("hidden");
+    $("userEmail").classList.remove("hidden");
+    $("userEmail").textContent = usuario ? usuario.email : "";
+    atualizarPlanoUI();
+  }
+  function mostrarAuth(){
+    $("telaApp").classList.add("hidden");
+    $("telaAuth").classList.remove("hidden");
+    $("topbar").classList.add("hidden");
+    $("userEmail").classList.add("hidden");
+  }
+  function atualizarPlanoUI(){
+    $("planBadge").textContent = planoExpirado ? "Plano expirado" : planoNome;
+    var usado = totalUsadoBytes();
+    var limiteBytes = limiteMB * 1024 * 1024;
+    $("usoTexto").textContent = formatarTamanho(usado);
+    if (limiteMB > 0) {
+      $("limiteTexto").textContent = "de " + formatarTamanho(limiteBytes) + " usados";
+      var pct = Math.min(100, Math.round(usado / limiteBytes * 100));
+      $("barraUso").style.width = pct + "%";
+      $("planoTexto").textContent = "Plano atual: " + planoNome + " (" + formatarTamanho(limiteBytes) +
+        " no total, até 50 MB por arquivo). " + pct + "% usado.";
+    } else {
+      $("limiteTexto").textContent = "sem plano ativo";
+      $("barraUso").style.width = "0%";
+      $("planoTexto").textContent = planoExpirado
+        ? "Plano expirado — renove para enviar arquivos. Você ainda pode ver e baixar os arquivos já guardados."
+        : "Sem plano ativo — assine para enviar arquivos. Você ainda pode ver e baixar os arquivos já guardados.";
+    }
+    var aviso = $("semPlanoAviso");
+    if (aviso) aviso.classList.toggle("hidden", limiteMB > 0);
+    var btnEnviar = $("btnEnviar");
+    if (btnEnviar) btnEnviar.disabled = limiteMB <= 0;
+  }
+
+  // ---------- Plano (tabela profiles, ativação manual no Supabase) ----------
+  // Tipos aceitos em profiles.plan:
+  //   'none' | 'sem_plano' | 'gratis' (legado: tratado como sem plano) -> 0 MB
+  //   'pf' | 'pro' | 'pessoa_fisica' -> Pessoa Física, 10 GB
+  //   'cnpj_essencial' | 'cnpj' | 'essencial' -> CNPJ Essencial, 100 GB
+  //   'cnpj_profissional' | 'profissional' -> CNPJ Profissional, 500 GB
+  //   'gov' | 'governo' | 'governo_institucional' | 'orgao_publico' | 'publico'
+  //     -> Governo Institucional, 500 GB por padrão
+  // profiles.storage_limit_mb, quando informado (> 0), substitui o padrão
+  // do tipo — é assim que o Governo fica com limite personalizável.
+  // profiles.plan_expires_at, quando informado e já passado, trata o
+  // plano como expirado: envio bloqueado, download dos arquivos já
+  // guardados continua liberado.
+  // NÃO há tela de CEO / admin neste app, de propósito: a ativação,
+  // a troca de plano e o acompanhamento são feitos pelo Rodrigo no
+  // painel de administrador do Supabase.
+  function normalizarPlano(valor){
+    var p = String(valor == null ? "" : valor).toLowerCase().trim();
+    if (!p || p === "none" || p === "sem_plano" || p === "sem plano" || p === "gratis" || p === "gratuito" || p === "free") return "none";
+    if (p === "pf" || p === "pro" || p === "pessoa_fisica" || p === "pessoa fisica" || p === "pessoa_fisica_pro") return "pf";
+    if (p === "cnpj_essencial" || p === "cnpj" || p === "essencial") return "cnpj_essencial";
+    if (p === "cnpj_profissional" || p === "profissional") return "cnpj_profissional";
+    if (p === "gov" || p === "governo" || p === "governo_institucional" || p === "orgao_publico" || p === "publico" || p === "institucional") return "gov";
+    return "none";
+  }
+  function carregarPlano(){
+    planoTipo = "none";
+    planoNome = "Sem plano ativo";
+    limiteMB = 0;
+    planoExpirado = false;
+    if (!usuario || !sb) { atualizarPlanoUI(); return Promise.resolve(); }
+    return sb.from("profiles").select("plan, storage_limit_mb, plan_expires_at").eq("id", usuario.id).maybeSingle()
+      .then(function(res){
+        if (res && !res.error && res.data) {
+          planoTipo = normalizarPlano(res.data.plan);
+          planoNome = NOMES_PLANO[planoTipo] || "Sem plano ativo";
+          var vencimento = res.data.plan_expires_at;
+          if (vencimento && new Date(vencimento).getTime() < Date.now() && planoTipo !== "none") {
+            planoExpirado = true;
+            planoTipo = "none";
+            planoNome = "Sem plano ativo";
+            limiteMB = 0;
+          } else if (planoTipo === "none") {
+            limiteMB = 0;
+          } else if (res.data.storage_limit_mb && Number(res.data.storage_limit_mb) > 0) {
+            limiteMB = Number(res.data.storage_limit_mb);
+          } else {
+            limiteMB = LIMITES_PLANO_MB[planoTipo];
+          }
+        }
+        // Sem linha na tabela, tabela ausente ou erro: sem plano ativo (0 MB).
+        // Nunca libera armazenamento por falha de leitura.
+        atualizarPlanoUI();
+      })
+      .catch(function(){
+        planoTipo = "none";
+        planoNome = "Sem plano ativo";
+        limiteMB = 0;
+        planoExpirado = false;
+        atualizarPlanoUI();
+      });
+  }
+
+  // ---------- Lista de arquivos ----------
+  function carregarArquivos(){
+    if (!usuario || !sb) return Promise.resolve();
+    limparMsg($("listaMsg"));
+    return sb.storage.from(BUCKET).list(usuario.id, { limit: 1000, sortBy: { column: "created_at", order: "desc" } })
+      .then(function(res){
+        if (res.error) {
+          mostrarMsg($("listaMsg"), "Não foi possível carregar seus arquivos: " + res.error.message, "erro");
+          arquivos = [];
+        } else {
+          arquivos = (res.data || [])
+            .filter(function(f){ return f && f.name && f.metadata; })
+            .map(function(f){
+              return {
+                name: f.name,
+                size: (f.metadata && f.metadata.size) ? f.metadata.size : 0,
+                created_at: f.created_at || f.updated_at || null
+              };
+            });
+        }
+        renderizarLista();
+        atualizarPlanoUI();
+      });
+  }
+  function renderizarLista(){
+    var busca = ($("buscaInput").value || "").toLowerCase();
+    var ordem = $("ordemSelect").value;
+    var lista = arquivos.slice();
+    if (busca) {
+      lista = lista.filter(function(f){
+        var ex = nomeExibicao(f.name);
+        return f.name.toLowerCase().indexOf(busca) >= 0 || ex.rotulo.toLowerCase().indexOf(busca) >= 0;
+      });
+    }
+    lista.sort(function(a, b){
+      if (ordem === "data-asc") return new Date(a.created_at || 0) - new Date(b.created_at || 0);
+      if (ordem === "tam-desc") return (b.size || 0) - (a.size || 0);
+      if (ordem === "tam-asc") return (a.size || 0) - (b.size || 0);
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0); // data-desc
+    });
+
+    var cont = $("listaArquivos");
+    cont.innerHTML = "";
+    $("listaVazia").style.display = lista.length ? "none" : "block";
+    if (lista.length === 0 && busca) $("listaVazia").textContent = "Nenhum arquivo encontrado para essa busca.";
+    if (lista.length === 0 && !busca) $("listaVazia").textContent = "Nenhum arquivo guardado ainda.";
+
+    lista.forEach(function(f, idx){
+      var ex = nomeExibicao(f.name);
+      var item = document.createElement("div");
+      item.className = "file-item";
+      item.innerHTML =
+        '<div class="file-nome">' + esc(ex.rotulo) + (ex.ehV2 ? ' <span class="plan-badge" style="font-size:11px;padding:2px 8px">v2</span>' : ' <span class="plan-badge" style="font-size:11px;padding:2px 8px">v1</span>') + '</div>' +
+        '<div class="file-meta">Tamanho guardado: ' + esc(formatarTamanho(f.size)) + ' • Enviado em: ' + esc(formatarData(f.created_at)) + '</div>' +
+        (ex.ehV2 ? '<div class="file-meta">Nome no cofre: ' + esc(ex.detalhe) + '</div>' : '') +
+        '<div class="file-acoes">' +
+          '<input type="password" placeholder="Senha deste arquivo" aria-label="Senha do arquivo ' + esc(ex.rotulo) + '" data-senha="' + idx + '" autocomplete="off" />' +
+          '<button class="btn btn-small" type="button" data-baixar="' + idx + '">Baixar</button>' +
+          '<button class="btn btn-ghost btn-small" type="button" data-apagar="' + idx + '">Apagar</button>' +
+        '</div>' +
+        '<div class="msg" data-msg="' + idx + '" role="status"></div>' +
+        '<div class="confirm-box" data-confirm="' + idx + '">' +
+          '<strong>Apagar este arquivo?</strong><br/>Arquivo: <strong>' + esc(ex.rotulo) + '</strong><br/>' +
+          'Essa ação não pode ser desfeita.' +
+          '<div class="row">' +
+            '<button class="btn btn-danger btn-small" type="button" data-confirmar="' + idx + '">Sim, apagar</button>' +
+            '<button class="btn btn-ghost btn-small" type="button" data-cancelar="' + idx + '">Cancelar</button>' +
+          '</div>' +
+        '</div>';
+      cont.appendChild(item);
+    });
+
+    // Liga os botões de cada item (sem prompt/alert/confirm em nenhum fluxo)
+    cont.querySelectorAll("[data-baixar]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var i = Number(btn.getAttribute("data-baixar"));
+        baixarArquivo(lista[i], cont.querySelector('[data-senha="' + i + '"]'), cont.querySelector('[data-msg="' + i + '"]'), btn);
+      });
+    });
+    cont.querySelectorAll("[data-apagar]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var i = Number(btn.getAttribute("data-apagar"));
+        var box = cont.querySelector('[data-confirm="' + i + '"]');
+        if (box) box.classList.add("show");
+      });
+    });
+    cont.querySelectorAll("[data-cancelar]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var i = Number(btn.getAttribute("data-cancelar"));
+        var box = cont.querySelector('[data-confirm="' + i + '"]');
+        if (box) box.classList.remove("show");
+      });
+    });
+    cont.querySelectorAll("[data-confirmar]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var i = Number(btn.getAttribute("data-confirmar"));
+        apagarArquivo(lista[i], cont.querySelector('[data-msg="' + i + '"]'), btn);
+      });
+    });
+  }
+
+  // ---------- Baixar e descriptografar ----------
+  function baixarArquivo(f, inputSenha, msgEl, btn){
+    limparMsg(msgEl);
+    if (!sb) { mostrarMsg(msgEl, "Sem conexão com o servidor. Recarregue a página e tente de novo.", "erro"); return; }
+    var senha = inputSenha ? inputSenha.value : "";
+    if (!senha) { mostrarMsg(msgEl, "Digite a senha deste arquivo para baixar.", "erro"); return; }
+    btn.disabled = true;
+    btn.textContent = "Baixando...";
+    sb.storage.from(BUCKET).download(usuario.id + "/" + f.name)
+      .then(function(res){
+        if (res.error) throw new Error(res.error.message);
+        return res.data.arrayBuffer();
+      })
+      .then(function(buf){
+        btn.textContent = "Descriptografando...";
+        return descriptografarArquivo(buf, senha, f.name);
+      })
+      .then(function(resultado){
+        var blob = new Blob([resultado.dados], { type: resultado.tipo });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = resultado.nome;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+        if (inputSenha) inputSenha.value = "";
+        mostrarMsg(msgEl, "Pronto! Arquivo “" + resultado.nome + "” baixado e descriptografado.", "ok");
+      })
+      .catch(function(){
+        mostrarMsg(msgEl, "Não foi possível abrir o arquivo. Confira se a senha deste arquivo está correta.", "erro");
+      })
+      .then(function(){
+        btn.disabled = false;
+        btn.textContent = "Baixar";
+      });
+  }
+
+  // ---------- Apagar ----------
+  function apagarArquivo(f, msgEl, btn){
+    if (!sb) { mostrarMsg(msgEl, "Sem conexão com o servidor. Recarregue a página e tente de novo.", "erro"); return; }
+    btn.disabled = true;
+    btn.textContent = "Apagando...";
+    sb.storage.from(BUCKET).remove([usuario.id + "/" + f.name])
+      .then(function(res){
+        if (res.error) throw new Error(res.error.message);
+        return carregarArquivos();
+      })
+      .then(function(){
+        mostrarMsg($("listaMsg"), "Arquivo apagado.", "ok");
+      })
+      .catch(function(err){
+        mostrarMsg(msgEl, "Não foi possível apagar: " + (err && err.message ? err.message : "erro inesperado"), "erro");
+        btn.disabled = false;
+        btn.textContent = "Sim, apagar";
+      });
+  }
+
+  // ---------- Enviar (progresso por etapas) ----------
+  function definirEtapa(texto, pct){
+    $("progressoBox").classList.remove("hidden");
+    $("etapaTexto").textContent = texto;
+    $("barraProgresso").style.width = pct + "%";
+  }
+  function enviarArquivo(){
+    var msgEl = $("uploadMsg");
+    limparMsg(msgEl);
+    if (!sb) { mostrarMsg(msgEl, "Sem conexão com o servidor. Recarregue a página e tente de novo.", "erro"); return; }
+    // v2.1: sem plano grátis. Sem plano ativo (ou plano expirado), o envio
+    // é bloqueado — mas ver e baixar os arquivos já guardados continua.
+    if (limiteMB <= 0) {
+      mostrarMsg(msgEl, planoExpirado
+        ? "Plano expirado — renove para enviar arquivos. Você ainda pode ver e baixar os arquivos já guardados."
+        : "Sem plano ativo — assine para enviar arquivos. Você ainda pode ver e baixar os arquivos já guardados.", "erro");
+      return;
+    }
+    var input = $("arquivoInput");
+    var file = input.files && input.files[0];
+    var s1 = $("senhaArquivo").value;
+    var s2 = $("senhaArquivo2").value;
+
+    if (!file) { mostrarMsg(msgEl, "Escolha um arquivo para enviar.", "erro"); return; }
+    if (file.size > LIMITE_ARQUIVO_MB * 1024 * 1024) {
+      mostrarMsg(msgEl, "Este arquivo tem " + formatarTamanho(file.size) + " e passa do limite de 50 MB por arquivo. Escolha um arquivo menor.", "erro");
+      return;
+    }
+    var usado = totalUsadoBytes();
+    var limiteBytes = limiteMB * 1024 * 1024;
+    if (usado + file.size > limiteBytes) {
+      mostrarMsg(msgEl, "Espaço insuficiente no plano " + planoNome + ": você já usa " + formatarTamanho(usado) +
+        " de " + formatarTamanho(limiteBytes) + " e este arquivo tem " + formatarTamanho(file.size) + ". Apague algo ou fale com o responsável pelo Cofre 256 para ampliar o plano.", "erro");
+      return;
+    }
+    if (s1.length < 8) { mostrarMsg(msgEl, "A senha do arquivo precisa ter no mínimo 8 caracteres.", "erro"); return; }
+    if (s1 !== s2) { mostrarMsg(msgEl, "As duas senhas do arquivo não são iguais. Digite a mesma senha nos dois campos.", "erro"); return; }
+    if (!$("checkSenha").checked) {
+      mostrarMsg(msgEl, "Marque a caixa confirmando que você entendeu: senha de arquivo esquecida significa arquivo perdido para sempre.", "erro");
+      return;
+    }
+
+    var btn = $("btnEnviar");
+    btn.disabled = true;
+    definirEtapa("Criptografando...", 35);
+
+    var storageName = nomeAleatorioStorage();
+    criptografarArquivo(file, s1)
+      .then(function(blobCifrado){
+        definirEtapa("Enviando...", 75);
+        return sb.storage.from(BUCKET).upload(usuario.id + "/" + storageName, blobCifrado, {
+          contentType: "application/octet-stream",
+          upsert: false
+        });
+      })
+      .then(function(res){
+        if (res.error) throw new Error(res.error.message);
+        definirEtapa("Pronto", 100);
+        mostrarMsg(msgEl, "Pronto! Arquivo criptografado e guardado com o nome protegido " + storageName + ".", "ok");
+        input.value = "";
+        $("senhaArquivo").value = "";
+        $("senhaArquivo2").value = "";
+        $("checkSenha").checked = false;
+        $("forcaSenha").textContent = "";
+        return carregarArquivos();
+      })
+      .catch(function(err){
+        mostrarMsg(msgEl, "Não foi possível enviar: " + (err && err.message ? err.message : "erro inesperado"), "erro");
+        $("progressoBox").classList.add("hidden");
+      })
+      .then(function(){
+        btn.disabled = false;
+        setTimeout(function(){ $("progressoBox").classList.add("hidden"); }, 2500);
+      });
+  }
+
+  // ---------- Sessão / inatividade ----------
+  function registrarAtividade(){ ultimoUso = Date.now(); }
+  ["click","keydown","touchstart","mousemove"].forEach(function(ev){
+    document.addEventListener(ev, registrarAtividade, { passive: true });
+  });
+  setInterval(function(){
+    if (usuario && Date.now() - ultimoUso > INATIVIDADE_MS) {
+      sair(true);
+    }
+  }, 30000);
+
+  function sair(porInatividade){
+    if (!sb) { usuario = null; mostrarAuth(); return; }
+    sb.auth.signOut({ scope: "global" }).then(function(){
+      usuario = null;
+      arquivos = [];
+      mostrarAuth();
+      if (porInatividade) {
+        mostrarMsg($("authMsg"), "Sua sessão foi encerrada automaticamente após 30 minutos sem uso. Entre de novo para continuar.", "info");
+      }
+    });
+  }
+
+  // ---------- Autenticação ----------
+  var modoCriar = false;
+  function definirModo(criar){
+    modoCriar = criar;
+    $("tabEntrar").classList.toggle("ativa", !criar);
+    $("tabCriar").classList.toggle("ativa", criar);
+    $("btnAuth").textContent = criar ? "Criar conta" : "Entrar";
+    $("authSenha").setAttribute("autocomplete", criar ? "new-password" : "current-password");
+    limparMsg($("authMsg"));
+  }
+  $("tabEntrar").addEventListener("click", function(){ definirModo(false); });
+  $("tabCriar").addEventListener("click", function(){ definirModo(true); });
+
+  $("formAuth").addEventListener("submit", function(e){
+    e.preventDefault();
+    var email = $("authEmail").value.trim();
+    var senha = $("authSenha").value;
+    var msgEl = $("authMsg");
+    limparMsg(msgEl);
+    if (!sb) { mostrarMsg(msgEl, "Não foi possível carregar a conexão com o servidor. Verifique sua internet e recarregue a página.", "erro"); return; }
+    if (!email || !senha) { mostrarMsg(msgEl, "Preencha o e-mail e a senha da conta.", "erro"); return; }
+    var btn = $("btnAuth");
+    btn.disabled = true;
+    var prom = modoCriar
+      ? sb.auth.signUp({ email: email, password: senha })
+      : sb.auth.signInWithPassword({ email: email, password: senha });
+    prom.then(function(res){
+      if (res.error) {
+        mostrarMsg(msgEl, "Não foi possível " + (modoCriar ? "criar a conta" : "entrar") + ": " + res.error.message, "erro");
+        return;
+      }
+      if (modoCriar && !res.data.session) {
+        mostrarMsg(msgEl, "Conta criada! Se o seu projeto pede confirmação, verifique seu e-mail para ativar a conta e depois entre.", "ok");
+        return;
+      }
+      mostrarMsg(msgEl, modoCriar ? "Conta criada e sessão iniciada." : "Bem-vindo de volta!", "ok");
+    }).catch(function(){
+      mostrarMsg(msgEl, "Erro de conexão. Tente de novo.", "erro");
+    }).then(function(){ btn.disabled = false; });
+  });
+
+  $("btnEsqueci").addEventListener("click", function(){
+    var email = $("authEmail").value.trim();
+    var msgEl = $("authMsg");
+    limparMsg(msgEl);
+    if (!sb) { mostrarMsg(msgEl, "Não foi possível carregar a conexão com o servidor. Verifique sua internet e recarregue a página.", "erro"); return; }
+    if (!email) { mostrarMsg(msgEl, "Digite seu e-mail no campo acima e toque de novo em “Esqueci a senha da conta”.", "erro"); return; }
+    sb.auth.resetPasswordForEmail(email).then(function(res){
+      if (res.error) { mostrarMsg(msgEl, "Não foi possível enviar a recuperação: " + res.error.message, "erro"); return; }
+      mostrarMsg(msgEl, "Enviamos um e-mail de recuperação para " + email + ". Abra o link do e-mail e defina a nova senha nesta página.", "ok");
+      $("cardNovaSenha").classList.remove("hidden");
+    });
+  });
+
+  function salvarNovaSenha(inputId, msgId){
+    var nova = $(inputId).value;
+    var msgEl = $(msgId);
+    limparMsg(msgEl);
+    if (!sb) { mostrarMsg(msgEl, "Não foi possível carregar a conexão com o servidor. Verifique sua internet e recarregue a página.", "erro"); return; }
+    if (!nova || nova.length < 6) { mostrarMsg(msgEl, "A nova senha da conta precisa ter no mínimo 6 caracteres.", "erro"); return; }
+    sb.auth.updateUser({ password: nova }).then(function(res){
+      if (res.error) { mostrarMsg(msgEl, "Não foi possível salvar a nova senha: " + res.error.message, "erro"); return; }
+      $(inputId).value = "";
+      mostrarMsg(msgEl, "Senha da conta atualizada com sucesso.", "ok");
+    });
+  }
+  $("btnNovaSenha").addEventListener("click", function(){ salvarNovaSenha("novaSenhaConta", "novaSenhaMsg"); });
+  $("btnTrocarSenha").addEventListener("click", function(){ salvarNovaSenha("trocaSenhaConta", "trocaMsg"); });
+
+  $("btnSair").addEventListener("click", function(){ sair(false); });
+
+  // ---------- Eventos do cofre ----------
+  $("btnEnviar").addEventListener("click", enviarArquivo);
+  $("senhaArquivo").addEventListener("input", function(){
+    var s = $("senhaArquivo").value;
+    var el = $("forcaSenha");
+    if (!s) { el.textContent = ""; el.className = "forca"; return; }
+    var f = forcaDaSenha(s);
+    el.textContent = f.texto;
+    el.className = "forca " + f.nivel;
+  });
+  $("buscaInput").addEventListener("input", renderizarLista);
+  $("ordemSelect").addEventListener("change", renderizarLista);
+
+  // ---------- Início ----------
+  if (!sb) {
+    mostrarAuth();
+    mostrarMsg($("authMsg"), "Não foi possível carregar a conexão com o servidor. Verifique sua internet e recarregue a página.", "erro");
+  } else {
+  sb.auth.onAuthStateChange(function(event, session){
+    if (event === "PASSWORD_RECOVERY") {
+      $("cardNovaSenha").classList.remove("hidden");
+      mostrarMsg($("authMsg"), "Defina sua nova senha da conta no cartão abaixo.", "info");
+    }
+    if (session && session.user) {
+      usuario = session.user;
+      registrarAtividade();
+      mostrarApp();
+      carregarPlano().then(carregarArquivos);
+    } else {
+      usuario = null;
+      mostrarAuth();
+    }
+  });
+  sb.auth.getSession().then(function(res){
+    var session = res.data && res.data.session;
+    if (session && session.user) {
+      usuario = session.user;
+      mostrarApp();
+      carregarPlano().then(carregarArquivos);
+    } else {
+      mostrarAuth();
+    }
+  });
+  }
+})();
+</script>
+</body>
+</html>
